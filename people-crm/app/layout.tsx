@@ -11,8 +11,12 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const jbmono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jbmono" });
 
 export const metadata: Metadata = {
-  title: "MNEMONIC // Personal Archive",
+  title: "Memora // Personal Archive",
   description: "A memory archive for the people you meet",
+  icons: {
+    icon: "/Memora.ico",
+    apple: "/apple-icon.png",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -27,8 +31,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <span className="w-1.5 h-1.5 rounded-full bg-cyan status-dot inline-block" />
                   SYSTEM // ONLINE
                 </p>
-                <a href="/" className="font-display font-bold text-3xl text-fog tracking-tight">
-                  MNEMONIC<span className="text-cyan">.</span>
+                <a href="/" className="flex items-center gap-2.5">
+                  <img src="/memora-logo.png" alt="" width={34} height={34} className="flex-none" />
+                  <span className="font-display font-bold text-3xl text-fog tracking-tight">
+                    Memora
+                  </span>
                 </a>
               </div>
               <div className="flex items-center gap-3">
