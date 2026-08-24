@@ -13,6 +13,9 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [deletingSelected, setDeletingSelected] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -64,6 +67,40 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
     load();
   }
 
+  function toggleSelectMode() {
+    setSelectMode((v) => !v);
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    if (selectedIds.size === 0) return;
+    if (!confirm(`Delete ${selectedIds.size} selected photo${selectedIds.size > 1 ? "s" : ""}? This cannot be undone.`))
+      return;
+
+    setDeletingSelected(true);
+    const ids = Array.from(selectedIds);
+    await supabase.from("photos").delete().in("id", ids);
+
+    const deletedUrls = new Set(photos.filter((p) => ids.includes(p.id)).map((p) => p.url));
+    if (person?.avatar_url && deletedUrls.has(person.avatar_url)) {
+      await supabase.from("people").update({ avatar_url: null }).eq("id", params.id);
+    }
+
+    setDeletingSelected(false);
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    load();
+  }
+
   if (loading) return <p className="font-mono text-xs text-cyan">// LOADING ARCHIVE...</p>;
   if (!person) return <p className="font-mono text-xs text-magenta">ERROR 404 — RECORD NOT FOUND</p>;
 
@@ -84,17 +121,48 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
             {person.name} — {photos.length} {photos.length === 1 ? "photo" : "photos"}
           </h1>
         </div>
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
-          className="font-mono text-[10px] uppercase tracking-widest text-cyan border border-cyan/50 px-3 py-2 hover:bg-cyan hover:text-void transition-colors disabled:opacity-50 flex-none"
-        >
-          {uploading ? "Uploading..." : "+ Upload"}
-        </button>
+        <div className="flex items-center gap-2 flex-none">
+          {photos.length > 0 && (
+            <button
+              onClick={toggleSelectMode}
+              className={`font-mono text-[10px] uppercase tracking-widest px-3 py-2 border transition-colors ${
+                selectMode
+                  ? "text-fog border-fog/40 hover:border-fog/70"
+                  : "text-dim border-dim/30 hover:border-cyan/60 hover:text-cyan"
+              }`}
+            >
+              {selectMode ? "Cancel" : "Select"}
+            </button>
+          )}
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="font-mono text-[10px] uppercase tracking-widest text-cyan border border-cyan/50 px-3 py-2 hover:bg-cyan hover:text-void transition-colors disabled:opacity-50"
+          >
+            {uploading ? "Uploading..." : "+ Upload"}
+          </button>
+        </div>
         <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFileSelect} />
       </div>
 
       {uploadError && <p className="font-mono text-xs text-magenta mb-3">ERROR: {uploadError}</p>}
+
+      {selectMode && (
+        <div className="hud flex items-center justify-between px-4 py-2.5 mb-4">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-dim">
+            {selectedIds.size === 0
+              ? "// Tap photos to select"
+              : `${selectedIds.size} photo${selectedIds.size > 1 ? "s" : ""} selected`}
+          </span>
+          <button
+            onClick={deleteSelected}
+            disabled={selectedIds.size === 0 || deletingSelected}
+            className="font-mono text-[10px] uppercase tracking-widest text-magenta border border-magenta/50 px-3 py-1.5 hover:bg-magenta hover:text-void transition-colors disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-magenta"
+          >
+            {deletingSelected ? "Deleting..." : "Delete Selected"}
+          </button>
+        </div>
+      )}
 
       <div className="h-px bg-gradient-to-r from-cyan/40 via-cyan/10 to-transparent my-6" />
 
@@ -112,6 +180,9 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
               onOpen={() => setLightboxIndex(i)}
               onSetAvatar={() => setAsAvatar(photo)}
               onDelete={() => deletePhoto(photo)}
+              selectMode={selectMode}
+              selected={selectedIds.has(photo.id)}
+              onToggleSelect={() => toggleSelected(photo.id)}
             />
           ))}
         </div>
