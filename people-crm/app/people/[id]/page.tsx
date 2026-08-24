@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { Person, Note, Photo } from "@/lib/supabase";
 import Avatar from "@/components/Avatar";
+import PhotoThumb from "@/components/PhotoThumb";
+import PhotoLightbox from "@/components/PhotoLightbox";
 
 export default function PersonDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
@@ -18,12 +20,14 @@ export default function PersonDetailPage({ params }: { params: { id: string } })
   const [loading, setLoading] = useState(true);
   const [savingNote, setSavingNote] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [visibleMonths, setVisibleMonths] = useState(2);
-  const [lightboxPhoto, setLightboxPhoto] = useState<Photo | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const PHOTO_PREVIEW_COUNT = 8;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     load();
@@ -124,6 +128,29 @@ export default function PersonDetailPage({ params }: { params: { id: string } })
     load();
   }
 
+  async function handleAvatarFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    setUploadError(null);
+
+    const ext = file.name.split(".").pop();
+    const path = `${params.id}/${crypto.randomUUID()}.${ext}`;
+    const { error: uploadErr } = await supabase.storage.from("photos").upload(path, file);
+    if (uploadErr) {
+      setUploadError(uploadErr.message);
+      setUploadingAvatar(false);
+      return;
+    }
+    const { data: publicUrlData } = supabase.storage.from("photos").getPublicUrl(path);
+    await supabase.from("photos").insert({ person_id: params.id, url: publicUrlData.publicUrl });
+    await supabase.from("people").update({ avatar_url: publicUrlData.publicUrl }).eq("id", params.id);
+
+    setUploadingAvatar(false);
+    if (avatarInputRef.current) avatarInputRef.current.value = "";
+    load();
+  }
+
   async function setAsAvatar(photo: Photo) {
     await supabase.from("people").update({ avatar_url: photo.url }).eq("id", params.id);
     load();
@@ -131,6 +158,7 @@ export default function PersonDetailPage({ params }: { params: { id: string } })
 
   async function deletePhoto(photo: Photo) {
     await supabase.from("photos").delete().eq("id", photo.id);
+    if (lightboxIndex !== null) setLightboxIndex(null);
     load();
   }
 
@@ -161,8 +189,22 @@ export default function PersonDetailPage({ params }: { params: { id: string } })
             <span className="w-1.5 h-1.5 rounded-full bg-cyan status-dot" />
           </div>
         </div>
-        <div className="flex items-center gap-4">
-          <Avatar name={person.name} url={person.avatar_url} size={64} />
+        <div className="flex items-center gap-5">
+          <Avatar
+            name={person.name}
+            url={person.avatar_url}
+            size={88}
+            editable
+            uploading={uploadingAvatar}
+            onEdit={() => avatarInputRef.current?.click()}
+          />
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleAvatarFileSelect}
+          />
           <div>
             <h1 className="font-display font-semibold text-4xl mb-1 text-fog">{person.name}</h1>
             {person.nickname && <p className="font-mono text-sm text-dim">alias: {person.nickname}</p>}
@@ -238,34 +280,15 @@ export default function PersonDetailPage({ params }: { params: { id: string } })
         ) : (
           <>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {photos.slice(0, PHOTO_PREVIEW_COUNT).map((photo) => (
-                <div
+              {photos.slice(0, PHOTO_PREVIEW_COUNT).map((photo, i) => (
+                <PhotoThumb
                   key={photo.id}
-                  className="hud group relative aspect-square overflow-hidden cursor-zoom-in"
-                  onClick={() => setLightboxPhoto(photo)}
-                >
-                  <img src={photo.url} alt={photo.caption ?? ""} className="w-full h-full object-cover" />
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setAsAvatar(photo);
-                    }}
-                    className="absolute top-1 left-1 w-6 h-6 flex items-center justify-center bg-void/80 text-cyan font-mono text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                    title="Set as profile photo"
-                  >
-                    ◎
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deletePhoto(photo);
-                    }}
-                    className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center bg-void/80 text-magenta font-mono text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                    title="Delete"
-                  >
-                    ×
-                  </button>
-                </div>
+                  photo={photo}
+                  isAvatar={photo.url === person.avatar_url}
+                  onOpen={() => setLightboxIndex(i)}
+                  onSetAvatar={() => setAsAvatar(photo)}
+                  onDelete={() => deletePhoto(photo)}
+                />
               ))}
             </div>
             {photos.length > PHOTO_PREVIEW_COUNT && (
@@ -374,24 +397,16 @@ export default function PersonDetailPage({ params }: { params: { id: string } })
         )}
       </section>
 
-      {lightboxPhoto && (
-        <div
-          className="fixed inset-0 z-50 bg-void/95 flex items-center justify-center p-6 cursor-zoom-out"
-          onClick={() => setLightboxPhoto(null)}
-        >
-          <button
-            onClick={() => setLightboxPhoto(null)}
-            className="absolute top-5 right-5 font-mono text-xs uppercase tracking-widest text-cyan border border-cyan/50 px-3 py-1.5 hover:bg-cyan hover:text-void transition-colors"
-          >
-            × Close
-          </button>
-          <img
-            src={lightboxPhoto.url}
-            alt={lightboxPhoto.caption ?? ""}
-            className="max-w-full max-h-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+      {lightboxIndex !== null && (
+        <PhotoLightbox
+          photos={photos.slice(0, PHOTO_PREVIEW_COUNT)}
+          index={lightboxIndex}
+          avatarUrl={person.avatar_url}
+          onClose={() => setLightboxIndex(null)}
+          onNavigate={setLightboxIndex}
+          onSetAvatar={setAsAvatar}
+          onDelete={deletePhoto}
+        />
       )}
     </main>
   );

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import type { Person, Photo } from "@/lib/supabase";
+import PhotoThumb from "@/components/PhotoThumb";
+import PhotoLightbox from "@/components/PhotoLightbox";
 
 export default function PhotosPage({ params }: { params: { id: string } }) {
   const [person, setPerson] = useState<Person | null>(null);
@@ -10,7 +12,7 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [lightboxPhoto, setLightboxPhoto] = useState<Photo | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -58,6 +60,7 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
 
   async function deletePhoto(photo: Photo) {
     await supabase.from("photos").delete().eq("id", photo.id);
+    if (lightboxIndex !== null) setLightboxIndex(null);
     load();
   }
 
@@ -101,56 +104,29 @@ export default function PhotosPage({ params }: { params: { id: string } }) {
         </div>
       ) : (
         <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-          {photos.map((photo) => (
-            <div
+          {photos.map((photo, i) => (
+            <PhotoThumb
               key={photo.id}
-              className="hud group relative aspect-square overflow-hidden cursor-zoom-in"
-              onClick={() => setLightboxPhoto(photo)}
-            >
-              <img src={photo.url} alt={photo.caption ?? ""} className="w-full h-full object-cover" />
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAsAvatar(photo);
-                }}
-                className="absolute top-1 left-1 w-6 h-6 flex items-center justify-center bg-void/80 text-cyan font-mono text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                title="Set as profile photo"
-              >
-                ◎
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  deletePhoto(photo);
-                }}
-                className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center bg-void/80 text-magenta font-mono text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                title="Delete"
-              >
-                ×
-              </button>
-            </div>
+              photo={photo}
+              isAvatar={photo.url === person.avatar_url}
+              onOpen={() => setLightboxIndex(i)}
+              onSetAvatar={() => setAsAvatar(photo)}
+              onDelete={() => deletePhoto(photo)}
+            />
           ))}
         </div>
       )}
 
-      {lightboxPhoto && (
-        <div
-          className="fixed inset-0 z-50 bg-void/95 flex items-center justify-center p-6 cursor-zoom-out"
-          onClick={() => setLightboxPhoto(null)}
-        >
-          <button
-            onClick={() => setLightboxPhoto(null)}
-            className="absolute top-5 right-5 font-mono text-xs uppercase tracking-widest text-cyan border border-cyan/50 px-3 py-1.5 hover:bg-cyan hover:text-void transition-colors"
-          >
-            × Close
-          </button>
-          <img
-            src={lightboxPhoto.url}
-            alt={lightboxPhoto.caption ?? ""}
-            className="max-w-full max-h-full object-contain"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+      {lightboxIndex !== null && (
+        <PhotoLightbox
+          photos={photos}
+          index={lightboxIndex}
+          avatarUrl={person.avatar_url}
+          onClose={() => setLightboxIndex(null)}
+          onNavigate={setLightboxIndex}
+          onSetAvatar={setAsAvatar}
+          onDelete={deletePhoto}
+        />
       )}
     </main>
   );
